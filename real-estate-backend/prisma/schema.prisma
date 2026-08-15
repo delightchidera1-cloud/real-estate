@@ -1,0 +1,161 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id               String            @id @default(uuid())
+  email            String            @unique
+  passwordHash     String?           // Made optional for Google OAuth users
+  role             String            @default("CLIENT") // CLIENT, AGENT, or ADMIN
+  
+  firstName        String?
+  lastName         String?
+  phone            String?
+  
+  googleId         String?           @unique
+  resetToken       String?
+  resetTokenExpiry DateTime?
+  
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  isSuspended      Boolean           @default(false)
+  
+  properties       Property[] 
+  videoRequests    VideoRequest[]
+  notifications    Notification[]
+  
+  // NEW: A user can submit one agent application
+  agentApplication AgentApplication? 
+  
+  // Super Admin related
+  kycDocuments     KYCDocument[]
+  kycReviews       KYCDocument[] @relation("KycReviewer")
+  auditLogs        AuditLog[]
+  
+  // NEW: Track agents approved by this admin
+  approvedAgents   AgentApplication[] @relation("AgentApprover")
+}
+
+model Property {
+  id            String         @id @default(uuid())
+  title         String
+  description   String
+  price         Float
+  location      String
+  bedrooms      Int
+  bathrooms     Int
+  sqft          Int            @default(0)
+  images        String[] 
+  status        String         @default("FOR_SALE") // 'FOR_SALE' or 'FOR_RENT'
+  
+  publisherId   String
+  publisher     User           @relation(fields: [publisherId], references: [id])
+  
+  videoRequests VideoRequest[]
+  
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model VideoRequest {
+  id          String   @id @default(uuid())
+  status      String   @default("PENDING") 
+  
+  propertyId  String
+  property    Property @relation(fields: [propertyId], references: [id])
+  
+  requesterId String
+  requester   User     @relation(fields: [requesterId], references: [id])
+  
+  createdAt   DateTime @default(now())
+}
+
+// NEW MODEL: To hold the KYC verification data for Admin review
+model AgentApplication {
+  id          String   @id @default(uuid())
+  nin         String
+  address     String
+  idType      String?
+  frontIdUrl  String?
+  backIdUrl   String?
+  dateOfBirth String?
+  videoUrl    String   // We will store the Cloudinary video link here
+  status      String   @default("PENDING") // PENDING, APPROVED, or REJECTED
+  
+  userId      String   @unique
+  user        User     @relation(fields: [userId], references: [id])
+  
+  approvedById String?
+  approvedBy   User?   @relation("AgentApprover", fields: [approvedById], references: [id])
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+// NEW MODEL: To track admin activities and system notifications
+model SystemLog {
+  id          String   @id @default(uuid())
+  action      String   // e.g., PASSWORD_RESET_REQUEST, ROLE_CHANGED, USER_DELETED
+  details     String   // Description of what happened
+  
+  userId      String?  // Optional: The ID of the user who performed the action or is associated with it
+  
+  createdAt   DateTime @default(now())
+}
+
+// NEW MODEL: To track personalized updates for each user
+model Notification {
+  id          String   @id @default(uuid())
+  title       String
+  message     String
+  link        String?
+  isRead      Boolean  @default(false)
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  createdAt   DateTime @default(now())
+}
+
+// SUPER ADMIN DASHBOARD MODELS
+
+model KYCDocument {
+  id          String   @id @default(uuid())
+  documentType String
+  documentUrl  String
+  status       String  @default("PENDING") // PENDING, APPROVED, REJECTED
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  
+  reviewedById String?
+  reviewedBy   User?   @relation("KycReviewer", fields: [reviewedById], references: [id])
+  reviewedAt   DateTime?
+  
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model AuditLog {
+  id            String   @id @default(uuid())
+  action        String
+  
+  performedById String
+  performedBy   User     @relation(fields: [performedById], references: [id])
+  
+  targetId      String?
+  timestamp     DateTime @default(now())
+}
+
+model PlatformSettings {
+  id                    String  @id @default("singleton")
+  platformFeePercentage Float   @default(2.5)
+  luxuryTierThreshold   Float   @default(3000000)
+  strictKycEnforcement  Boolean @default(true)
+  
+  updatedAt             DateTime @updatedAt
+}
